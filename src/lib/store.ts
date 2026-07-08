@@ -28,6 +28,10 @@ export function latestCheckin(profileId: string): CheckinResult | null {
   return list?.length ? list[list.length - 1] : null;
 }
 
+export function checkinHistory(profileId: string): CheckinResult[] {
+  return [...(checkins.get(profileId) ?? [])];
+}
+
 // Fall-prompt response status drives the no-response escalation demo (PRD §7.4).
 // Unset means "no override" — the API defaults it to "pending" for profiles
 // that have a wearable fall event.

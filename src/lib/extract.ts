@@ -121,19 +121,29 @@ export function extractWithRules(answers: string[]): ActiveCheckin {
     /没有跌倒|没跌倒|没有摔|没摔/,
     /did ?n[o']t fall|no fall|not fallen/i,
   ]);
+  const dizzinessNegated = hasAny(all, [
+    /没有头晕|没头晕|不头晕|没有晕|没晕/,
+    /no dizziness|not dizzy|no giddiness|not giddy/i,
+  ]);
   const fallMentioned = hasAny(all, [/跌倒|摔倒|摔了|跌了/, /\bfell\b|\bfall\b|fallen/i]);
   if (fallMentioned && !fallNegated) urgent.push("fall");
   if (hasAny(all, [/胸口?痛|胸闷/, /chest (pain|tight)/i])) urgent.push("chest_pain");
   if (hasAny(all, [/呼吸(困难|不顺|不舒服)|喘不过/, /breath(ing)? (trouble|difficult|hard)|short of breath/i]))
     urgent.push("breathing_difficulty");
   if (hasAny(all, [/糊涂|迷糊|记不得自己|不认得/, /confus/i])) urgent.push("confusion");
-  if (hasAny(all, [/(很|非常|特别)晕|晕得厉害|站不稳/, /(very|severe(ly)?|really) dizzy/i]))
+  if (!dizzinessNegated && hasAny(all, [/(很|非常|特别)晕|晕得厉害|站不稳/, /(very|severe(ly)?|really) dizzy/i]))
     urgent.push("severe_dizziness");
-  else if (hasAny(all, [/头晕|晕/, /dizzy|dizziness|giddy/i])) urgent.push("dizziness");
+  else if (!dizzinessNegated && hasAny(all, [/头晕|晕/, /dizzy|dizziness|giddy/i]))
+    urgent.push("dizziness");
 
   // --- mobility (combine activity answer + symptoms answer) ---
   let mobility: MobilityStatus = "unknown";
-  const painMentioned = hasAny(actA + " " + sympA, [
+  const mobilityText = actA + " " + sympA;
+  const painNegated = hasAny(mobilityText, [
+    /没有.*(痛|疼)|没.*(痛|疼)|不痛|不疼|没有不舒服/,
+    /no pain|not painful|does ?n[o']t hurt|no discomfort/i,
+  ]);
+  const painMentioned = !painNegated && hasAny(mobilityText, [
     /痛|疼|酸痛/,
     /pain|hurt|sore|ache/i,
   ]);

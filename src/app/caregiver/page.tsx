@@ -27,6 +27,22 @@ interface ProfileInfo {
   history: WearableDay[];
 }
 
+interface WeeklySummary {
+  total_checkins: number;
+  shared_checkins: number;
+  withheld_checkins: number;
+  risk_mix: { green: number; amber: number; red: number };
+  signals: {
+    worse_sleep: number;
+    appetite_concern: number;
+    low_or_distressed_mood: number;
+    medication_concern: number;
+    mobility_or_pain: number;
+    fall_or_urgent: number;
+  };
+  headline: string;
+}
+
 const RISK_STYLES: Record<string, string> = {
   green: "bg-emerald-100 text-emerald-900 ring-emerald-300",
   amber: "bg-amber-100 text-amber-900 ring-amber-300",
@@ -42,6 +58,8 @@ export default function CaregiverDashboard() {
   const [gpSummary, setGpSummary] = useState("");
   const [showPanel, setShowPanel] = useState<"none" | "call" | "gp" | "alert">("none");
   const [hasUnshared, setHasUnshared] = useState(false);
+  const [checkinHistory, setCheckinHistory] = useState<CheckinResult[]>([]);
+  const [weeklySummary, setWeeklySummary] = useState<WeeklySummary | null>(null);
   const [busy, setBusy] = useState(false);
 
   const loadProfiles = useCallback(() => {
@@ -53,6 +71,15 @@ export default function CaregiverDashboard() {
   useEffect(() => {
     loadProfiles();
   }, [loadProfiles]);
+
+  const loadHistory = useCallback(() => {
+    fetch(`/api/checkins?profile_id=${selected}`)
+      .then((r) => r.json())
+      .then((d) => {
+        setCheckinHistory(d.history ?? []);
+        setWeeklySummary(d.summary ?? null);
+      });
+  }, [selected]);
 
   const loadCheckin = useCallback(() => {
     fetch(`/api/checkin/latest?profile_id=${selected}`)
@@ -67,12 +94,14 @@ export default function CaregiverDashboard() {
 
   useEffect(() => {
     loadCheckin();
+    loadHistory();
     const timer = setInterval(() => {
       loadCheckin();
+      loadHistory();
       loadProfiles(); // keep passive status (e.g. fall escalation) fresh too
     }, 5000);
     return () => clearInterval(timer);
-  }, [loadCheckin, loadProfiles]);
+  }, [loadCheckin, loadHistory, loadProfiles]);
 
   const profile = profiles.find((p) => p.profile_id === selected);
   const passive = profile?.passive_status;
@@ -95,6 +124,7 @@ export default function CaregiverDashboard() {
       });
       loadProfiles();
       loadCheckin();
+      loadHistory();
     } finally {
       setBusy(false);
     }
@@ -308,6 +338,72 @@ export default function CaregiverDashboard() {
         </div>
       )}
 
+      {/* longitudinal voice check-in summary */}
+      {weeklySummary && (
+        <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold">Check-in history / Weekly summary</h2>
+              <p className="mt-1 text-sm text-stone-500">
+                Voice-derived trends from shared daily check-ins.
+              </p>
+            </div>
+            <div className="rounded-full bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-800 ring-1 ring-sky-200">
+              {weeklySummary.shared_checkins}/7 shared
+            </div>
+          </div>
+
+          <p className="mt-4 rounded-xl bg-stone-50 px-4 py-3 text-base font-medium text-stone-700">
+            {weeklySummary.headline}
+          </p>
+
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <SummaryStat label="Completed" value={`${weeklySummary.total_checkins}/7`} />
+            <SummaryStat
+              label="Risk mix"
+              value={`${weeklySummary.risk_mix.green}G · ${weeklySummary.risk_mix.amber}A · ${weeklySummary.risk_mix.red}R`}
+            />
+            <SummaryStat label="Shared" value={`${weeklySummary.shared_checkins}`} />
+            <SummaryStat label="Withheld" value={`${weeklySummary.withheld_checkins}`} />
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <SignalCount label="Sleep worse" count={weeklySummary.signals.worse_sleep} />
+            <SignalCount label="Eating concern" count={weeklySummary.signals.appetite_concern} />
+            <SignalCount label="Mood low" count={weeklySummary.signals.low_or_distressed_mood} />
+            <SignalCount label="Medication concern" count={weeklySummary.signals.medication_concern} />
+            <SignalCount label="Mobility / pain" count={weeklySummary.signals.mobility_or_pain} />
+            <SignalCount label="Fall / urgent" count={weeklySummary.signals.fall_or_urgent} urgent />
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2">
+            <div className="text-xs font-semibold uppercase tracking-wide text-stone-400">
+              Recent shared check-ins
+            </div>
+            {checkinHistory.length ? (
+              checkinHistory.slice(-5).map((c) => (
+                <div
+                  key={`${c.profile_id}-${c.created_at}`}
+                  className="flex flex-wrap items-center gap-2 rounded-xl bg-stone-50 px-3 py-2 text-sm"
+                >
+                  <span className="w-12 font-semibold text-stone-500">{c.check_in_date.slice(5)}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-bold uppercase ring-1 ${RISK_STYLES[c.fused_risk.risk_level]}`}>
+                    {c.fused_risk.risk_level}
+                  </span>
+                  <span className="text-stone-600">
+                    sleep {c.active_checkin.sleep}, appetite {c.active_checkin.appetite}, mood {c.active_checkin.mood}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="rounded-xl bg-stone-50 px-3 py-2 text-sm text-stone-500">
+                No shared check-in details yet. Passive monitoring remains visible.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 7-day steps trend (mock) */}
       {profile && (
         <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200">
@@ -366,6 +462,33 @@ function SignalCard(props: { label: string; value: string; sub: string; delta: s
           {props.delta}
         </div>
       )}
+    </div>
+  );
+}
+
+function SummaryStat(props: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-stone-50 px-3 py-2">
+      <div className="text-xs uppercase tracking-wide text-stone-400">{props.label}</div>
+      <div className="mt-1 text-xl font-bold text-stone-800">{props.value}</div>
+    </div>
+  );
+}
+
+function SignalCount(props: { label: string; count: number; urgent?: boolean }) {
+  const active = props.count > 0;
+  return (
+    <div
+      className={`rounded-xl px-3 py-2 text-sm ring-1 ${
+        active
+          ? props.urgent
+            ? "bg-red-50 text-red-900 ring-red-200"
+            : "bg-amber-50 text-amber-900 ring-amber-200"
+          : "bg-stone-50 text-stone-500 ring-stone-200"
+      }`}
+    >
+      <span className="font-semibold">{props.label}</span>
+      <span className="float-right font-bold">{props.count}</span>
     </div>
   );
 }
